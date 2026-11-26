@@ -79,6 +79,7 @@ input:focus{border-color:#7778ed;background:#fff;box-shadow:0 0 0 4px rgba(91,92
 button{border:0;border-radius:11px;padding:12px 20px;background:linear-gradient(110deg,#5558d9,#287f9c);color:#fff;font-size:14px;font-weight:750;letter-spacing:.2px;cursor:pointer;box-shadow:0 6px 14px rgba(73,85,190,.22);transition:transform .18s,filter .18s}
 button:hover{transform:translateY(-1px);filter:brightness(1.06)}
 button.secondary{background:#edf0f8;color:#47516f;margin-left:7px;box-shadow:none;border:1px solid #dfe4ef}
+.copy-status{min-height:1.2em;margin-top:8px;color:#276e82;font-size:12px;font-weight:650}
 @media(max-width:900px){body{padding:18px 14px 28px}.dashboard-grid{grid-template-columns:1fr 1fr;gap:14px}.right-column{grid-column:1/-1}}
 @media(max-width:620px){body{padding:12px 10px 22px}.brand-header{padding:16px 12px;border-radius:17px;gap:12px}.brand-logo{width:54px;height:54px;border-radius:16px}.brand-name{font-size:20px;letter-spacing:1.5px}.brand-subtitle{font-size:11px}.dashboard-grid{grid-template-columns:1fr;gap:0}.right-column{grid-column:auto}.card{padding:16px;border-radius:16px;margin-bottom:13px}.grid{gap:11px}h2{font-size:16px}.result{padding:12px}.result-line{font-size:12px}.courier-pkr-box{min-width:100px;padding:0 8px;font-size:11px}}
 @media(max-width:360px){.grid{grid-template-columns:1fr}.courier-pkr-box{min-width:95px}}
@@ -144,18 +145,23 @@ button.secondary{background:#edf0f8;color:#47516f;margin-left:7px;box-shadow:non
     </div>
     <div class="result">
       <div class="result-line"><span>Service Charges Before FED</span><strong id="fedService">PKR 416.70</strong></div>
-      <div class="result-line"><span>Less: Deduction</span><strong>PKR 125.00</strong></div>
+      <div class="result-line"><span>Less: With Commission</span><strong id="fedDeduction">PKR 125.00</strong></div>
       <div class="result-line"><span>FED Taxable Amount</span><strong id="fedBase">PKR 291.70</strong></div>
       <div class="result-line"><span>FED Rate</span><strong id="fedRateDisplay">15%</strong></div>
       <div class="result-line"><span>FED Amount</span><strong id="fedAmount">PKR 43.76</strong></div>
       <div class="result-line total"><span>Total Service Charges + FED</span><span id="finalTotal">PKR 460.46</span></div>
     </div>
-    <div class="note">Formula: (Service Charges Before FED − PKR 125) × 15%. If the result before applying 15% is below zero, FED is calculated as zero.</div>
+    <div class="note">Formula: (Service Charges Before FED − With Commission) × FED rate. The taxable amount cannot be below zero.</div>
   </section>
 
     </div>
   </div>
-  <div class="actions"><button onclick="resetCalculator()">Reset Values</button><button class="secondary" onclick="window.print()">Print</button></div>
+  <div class="actions">
+    <button type="button" onclick="resetCalculator()">Reset Values</button>
+    <button type="button" class="secondary" onclick="copySummary()">Copy Summary</button>
+    <button type="button" class="secondary" onclick="window.print()">Print</button>
+    <div class="copy-status" id="copyStatus" role="status" aria-live="polite"></div>
+  </div>
 </div>
 
 <script>
@@ -193,16 +199,56 @@ function calculate(){
   document.getElementById("courierPkrInline").textContent=money(courierPkr);
   document.getElementById("sBeforeFed").textContent=money(beforeFed);
 
-  // FED: subtract PKR 125 from the complete service-charge subtotal, then apply the editable city-wise FED rate.
-  const fedBase=Math.max(0,beforeFed-125);
+  // FED is applied after deducting the current commission amount.
+  const fedBase=Math.max(0,beforeFed-comm);
   const fedRate=num("fedRate");
   const fed=fedBase*fedRate/100;
   const finalTotal=beforeFed+fed;
   document.getElementById("fedService").textContent=money(beforeFed);
+  document.getElementById("fedDeduction").textContent=money(comm);
   document.getElementById("fedBase").textContent=money(fedBase);
   document.getElementById("fedRateDisplay").textContent=fedRate.toLocaleString("en-PK",{maximumFractionDigits:4})+"%";
   document.getElementById("fedAmount").textContent=money(fed);
   document.getElementById("finalTotal").textContent=money(finalTotal);
+}
+async function copySummary(){
+  const status=document.getElementById("copyStatus");
+  const summary=[
+    "Withholding & Service Charges Calculator",
+    "GD amount: "+document.getElementById("gd").value+" USD",
+    "Exchange rate: "+document.getElementById("rate").value+" PKR/USD",
+    "Withholding: "+document.getElementById("wTotal").textContent,
+    "Service charges before FED: "+document.getElementById("sBeforeFed").textContent,
+    "Commission deduction: "+document.getElementById("fedDeduction").textContent,
+    "FED ("+document.getElementById("fedRateDisplay").textContent+"): "+document.getElementById("fedAmount").textContent,
+    "Total service charges + FED: "+document.getElementById("finalTotal").textContent
+  ].join("\n");
+  try{
+    if(navigator.clipboard&&window.isSecureContext){
+      await navigator.clipboard.writeText(summary);
+    }else{
+      const field=document.createElement("textarea");
+      field.value=summary;
+      field.setAttribute("readonly","");
+      field.style.position="fixed";
+      field.style.opacity="0";
+      document.body.appendChild(field);
+      let copied=false;
+      try{
+        field.select();
+        copied=document.execCommand("copy");
+      }finally{
+        field.remove();
+      }
+      if(!copied){
+        status.textContent="Clipboard access is unavailable in this browser.";
+        return;
+      }
+    }
+    status.textContent="Summary copied to clipboard.";
+  }catch(error){
+    status.textContent="Could not copy the summary. Check clipboard permissions and try again.";
+  }
 }
 function resetCalculator(){
   document.getElementById("gd").value=100;
@@ -210,7 +256,7 @@ function resetCalculator(){
   document.getElementById("doc").value=250;
   document.getElementById("comm").value=125;
   document.getElementById("swift").value=0;
-  document.getElementById("courier").value=0;
+  document.getElementById("courier").value=40;
   document.getElementById("fedRate").value=15;
   calculate();
 }
